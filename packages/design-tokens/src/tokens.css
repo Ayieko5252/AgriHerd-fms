@@ -1,0 +1,56 @@
+/**
+ * AgriHerd CSS custom properties — light + dark.
+ * Import once at the app root (e.g. Next.js globals.css: `@import '@agriherd/design-tokens/css';`).
+ * Values mirror packages/design-tokens/src/index.ts. Keep them in sync.
+ */
+
+:root {
+  /* Brand */
+  --brand-primary: #16803c;
+  --brand-primary-600: #1e8a3c;
+  --brand-primary-700: #12652f;
+  --brand-accent: #22c55e;
+  --brand-accent-soft: #dcfce7;
+
+  /* Earth support */
+  --earth-soil: #7c4a21;
+  --earth-wheat: #e9b949;
+  --earth-clay: #c2703d;
+
+  /* Neutrals / ink */
+  --ink-900: #0f172a;
+  --ink-700: #334155;
+  --ink-500: #64748b;
+  --line: #e5e7eb;
+  --surface: #ffffff;
+  --bg: #ffffff;
+  --bg-gradient: linear-gradient(135deg, #fbf7f0 0%, #f1f8f1 100%);
+
+  /* Semantic */
+  --success: #16a34a;
+  --warning: #d97706;
+  --danger: #dc2626;
+  --info: #2563eb;
+
+  /* Type */
+  --font-heading: 'Plus Jakarta Sans', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-body: 'Inter', ui-sans-serif, system-ui, sans-serif;
+
+  /* Radius / shadow */
+  --radius-card: 1rem;
+  --radius-pill: 9999px;
+  --shadow-card: 0 1px 3px 0 rgb(15 23 42 / 0.08), 0 1px 2px -1px rgb(15 23 42 / 0.06);
+}
+
+.dark,
+:root[data-theme='dark'] {
+  --ink-900: #e2e8f0;
+  --ink-700: #cbd5e1;
+  --ink-500: #94a3b8;
+  --line: #1e2a3d;
+  --surface: #111a2b;
+  --bg: #0b1220;
+  --bg-gradient: linear-gradient(135deg, #0b1220 0%, #0d1a12 100%);
+  /* raise accent luminance slightly on dark */
+  --brand-accent: #34d36b;
+}

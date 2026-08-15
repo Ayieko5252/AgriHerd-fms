@@ -1,0 +1,299 @@
+// AgriHerd — Phase 0 core schema (tenancy / auth / RBAC / species).
+// Multi-tenant: every domain row carries tenantId; most carry farmId.
+// PostGIS (GIS) and TimescaleDB (telemetry/production streams) are enabled via a
+// raw SQL migration and used from Phase 3/7 onward — kept out of the core to keep
+// Phase 0 portable to any Postgres.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Tenancy
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Tenant {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  plan      Plan     @default(STARTER)
+  status    TenantStatus @default(ACTIVE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deletedAt DateTime?
+
+  farms           Farm[]
+  memberships     Membership[]
+  roles           Role[]
+  speciesProfiles SpeciesProfile[]
+  auditLogs       AuditLog[]
+
+  @@map("tenants")
+}
+
+enum Plan {
+  STARTER
+  GROWTH
+  ENTERPRISE
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  TRIAL
+}
+
+model Farm {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  code      String // short unique-per-tenant code
+  timezone  String   @default("UTC")
+  currency  String   @default("USD")
+  country   String? // ISO 3166-1 alpha-2
+  latitude  Float?
+  longitude Float?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deletedAt DateTime?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sites  Site[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("farms")
+}
+
+// Sites / barns / pens / ponds / hives — one recursive location tree per farm.
+model Site {
+  id        String   @id @default(cuid())
+  tenantId  String
+  farmId    String
+  parentId  String?
+  name      String
+  kind      LocationKind @default(SITE)
+  capacity  Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deletedAt DateTime?
+
+  farm     Farm   @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  parent   Site?  @relation("SiteTree", fields: [parentId], references: [id])
+  children Site[] @relation("SiteTree")
+
+  @@index([tenantId])
+  @@index([farmId])
+  @@map("sites")
+}
+
+enum LocationKind {
+  SITE
+  BARN
+  PEN
+  POND
+  HIVE
+  PASTURE
+  COOP
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Identity / Auth
+// ─────────────────────────────────────────────────────────────────────────────
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  passwordHash  String
+  fullName      String
+  phone         String?
+  locale        String   @default("en")
+  emailVerified Boolean  @default(false)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  deletedAt     DateTime?
+
+  memberships   Membership[]
+  refreshTokens RefreshToken[]
+  mfa           MfaSecret?
+
+  @@map("users")
+}
+
+// A user belongs to a tenant with one or more roles (join carries the RBAC link).
+model Membership {
+  id        String   @id @default(cuid())
+  tenantId  String
+  userId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deletedAt DateTime?
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roles  MembershipRole[]
+
+  @@unique([tenantId, userId])
+  @@index([tenantId])
+  @@map("memberships")
+}
+
+model RefreshToken {
+  id         String   @id @default(cuid())
+  userId     String
+  tokenHash  String   @unique // store only a hash of the refresh token
+  userAgent  String?
+  ip         String?
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model MfaSecret {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  secret     String // TOTP secret (encrypt at rest in production)
+  enabled    Boolean  @default(false)
+  confirmedAt DateTime?
+  recoveryCodes String[] // hashed backup codes
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("mfa_secrets")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// RBAC
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Role {
+  id          String   @id @default(cuid())
+  tenantId    String
+  key         String // OWNER / ADMIN / MANAGER / STAFF / VET / VIEWER / custom
+  name        String
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  permissions RolePermission[]
+  members     MembershipRole[]
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
+  @@map("roles")
+}
+
+// Permissions are global "<resource>:<action>" strings; roles reference them.
+model Permission {
+  id     String @id @default(cuid())
+  key    String @unique // e.g. "animal:read", "*:manage"
+  label  String
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model MembershipRole {
+  membershipId String
+  roleId       String
+
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([membershipId, roleId])
+  @@map("membership_roles")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Data-driven species (spec Section 0.3)
+// ─────────────────────────────────────────────────────────────────────────────
+
+model SpeciesProfile {
+  id             String   @id @default(cuid())
+  tenantId       String
+  key            String // "dairy-cattle", "layer-poultry", "tilapia"
+  displayName    String
+  scientificName String?
+  groupKind      String // herd/flock/pen/batch/pond/hive/colony (types pkg GroupKind)
+  productTypes   String[] // milk/eggs/meat/fiber/honey/aquaculture/breeding-stock
+  gestationDays  Int?
+  icon           String?
+  // Dynamic attribute schema validated against Animal.attributes at write time.
+  attributeSchema Json    @default("[]")
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  deletedAt      DateTime?
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  breeds Breed[]
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
+  @@map("species_profiles")
+}
+
+model Breed {
+  id               String   @id @default(cuid())
+  tenantId         String
+  speciesProfileId String
+  name             String
+  origin           String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  speciesProfile SpeciesProfile @relation(fields: [speciesProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([speciesProfileId, name])
+  @@index([tenantId])
+  @@map("breeds")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Audit (append-only)
+// ─────────────────────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  tenantId   String
+  actorId    String? // null = system
+  action     String // "user.invited", "animal.created", ...
+  resource   String
+  resourceId String?
+  metadata   Json?
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, resource, resourceId])
+  @@map("audit_logs")
+}
