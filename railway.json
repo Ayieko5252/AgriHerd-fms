@@ -1,0 +1,44 @@
+{
+  "$schema": "https://railway.app/railway.schema.json",
+  "services": {
+    "api": {
+      "builder": "nixpacks",
+      "rootDirectory": "apps/api",
+      "buildCommand": "cd ../.. && pnpm install && pnpm build",
+      "startCommand": "node dist/src/main.js",
+      "variables": {
+        "PORT": "4000"
+      },
+      "volumes": [
+        {
+          "name": "pgdata",
+          "mountPath": "/pgdata"
+        }
+      ]
+    },
+    "web": {
+      "builder": "nixpacks",
+      "rootDirectory": "apps/web",
+      "buildCommand": "cd ../.. && pnpm install && pnpm build",
+      "startCommand": "node .next/standalone/server.js",
+      "variables": {
+        "PORT": "3000",
+        "NEXT_PUBLIC_API_URL": "${{ services.api.url }}/api"
+      }
+    },
+    "postgres": {
+      "image": "postgres:18-alpine",
+      "variables": {
+        "POSTGRES_DB": "agriherd",
+        "POSTGRES_USER": "agriherd",
+        "POSTGRES_PASSWORD": "${{ secrets.DB_PASSWORD }}"
+      },
+      "volumes": [
+        {
+          "name": "postgres-data",
+          "mountPath": "/var/lib/postgresql/data"
+        }
+      ]
+    }
+  }
+}
