@@ -73,10 +73,47 @@ export function Modal({
  * Pass `formKey` (module slug) to load the tailored schema from lib/forms; otherwise a
  * generic form is used. Ends in a saved-confirmation (persistence lands in the module's phase).
  */
-export function PrimaryButton({ children, formKey }: { children: React.ReactNode; formKey?: string }) {
+export function PrimaryButton({ children, formKey, onSuccess }: { children: React.ReactNode; formKey?: string; onSuccess?: () => void }) {
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [loading, setLoading] = useState(false);
   const fields = getForm(formKey) ?? GENERIC_FIELDS;
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setLoading(true);
+
+    try {
+      const formData = new FormData(e.currentTarget);
+      const data: Record<string, any> = {};
+      formData.forEach((value, key) => {
+        data[key] = value;
+      });
+
+      let endpoint = '/api/animals';
+      if (formKey === 'animals') {
+        endpoint = '/api/animals';
+      }
+
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+
+      if (response.ok) {
+        setSaved(true);
+        onSuccess?.();
+      } else {
+        alert('Failed to save. Please try again.');
+      }
+    } catch (err) {
+      console.error('Error submitting form:', err);
+      alert('Error submitting form');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <>
@@ -92,18 +129,20 @@ export function PrimaryButton({ children, formKey }: { children: React.ReactNode
             <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-brand-accent-soft text-brand-primary">
               <Check className="h-6 w-6" />
             </span>
-            <p className="mt-3 font-semibold text-ink-900">Saved (preview)</p>
-            <p className="mt-1 text-sm text-ink-500">Data persistence is wired up in the module&apos;s phase. The form and flow work today.</p>
+            <p className="mt-3 font-semibold text-ink-900">Saved ✓</p>
+            <p className="mt-1 text-sm text-ink-500">Your record has been created and will appear immediately.</p>
             <button onClick={() => setOpen(false)} className="mt-4 rounded-pill bg-brand-primary px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Done</button>
           </div>
         ) : (
-          <form onSubmit={(e) => { e.preventDefault(); setSaved(true); }}>
+          <form onSubmit={handleSubmit}>
             <div className="grid grid-cols-2 gap-3">
               {fields.map((f) => (
                 <FieldInput key={f.name} field={f} />
               ))}
             </div>
-            <button type="submit" className="mt-4 w-full rounded-pill bg-brand-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">Save</button>
+            <button type="submit" disabled={loading} className="mt-4 w-full rounded-pill bg-brand-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
+              {loading ? 'Saving…' : 'Save'}
+            </button>
           </form>
         )}
       </Modal>
@@ -121,16 +160,16 @@ function FieldInput({ field }: { field: FormField }) {
         {field.unit ? <span className="text-ink-500"> ({field.unit})</span> : null}
       </span>
       {field.type === 'select' ? (
-        <select className={cls} defaultValue="">
+        <select className={cls} name={field.name} defaultValue="" required={field.required}>
           <option value="" disabled>Select…</option>
           {field.options?.map((o) => (
             <option key={o} value={o}>{o}</option>
           ))}
         </select>
       ) : field.type === 'textarea' ? (
-        <textarea className={cls} rows={2} placeholder={field.placeholder} />
+        <textarea className={cls} name={field.name} rows={2} placeholder={field.placeholder} required={field.required} />
       ) : (
-        <input className={cls} type={field.type ?? 'text'} placeholder={field.placeholder} />
+        <input className={cls} name={field.name} type={field.type ?? 'text'} placeholder={field.placeholder} required={field.required} />
       )}
     </label>
   );

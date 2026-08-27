@@ -31,6 +31,7 @@ model Tenant {
   memberships     Membership[]
   roles           Role[]
   speciesProfiles SpeciesProfile[]
+  animals         Animal[]
   auditLogs       AuditLog[]
 
   @@map("tenants")
@@ -62,8 +63,9 @@ model Farm {
   updatedAt DateTime @updatedAt
   deletedAt DateTime?
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  sites  Site[]
+  tenant  Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sites   Site[]
+  animals Animal[]
 
   @@unique([tenantId, code])
   @@index([tenantId])
@@ -251,8 +253,9 @@ model SpeciesProfile {
   updatedAt      DateTime @updatedAt
   deletedAt      DateTime?
 
-  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  breeds Breed[]
+  tenant  Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  breeds  Breed[]
+  animals Animal[]
 
   @@unique([tenantId, key])
   @@index([tenantId])
@@ -269,10 +272,44 @@ model Breed {
   updatedAt        DateTime @updatedAt
 
   speciesProfile SpeciesProfile @relation(fields: [speciesProfileId], references: [id], onDelete: Cascade)
+  animals        Animal[]
 
   @@unique([speciesProfileId, name])
   @@index([tenantId])
   @@map("breeds")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Animals (core domain — Phase 1)
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Animal {
+  id               String   @id @default(cuid())
+  tenantId         String
+  farmId           String
+  tag              String // unique identifier (ear tag, ID number)
+  speciesProfileId String
+  breedId          String?
+  sex              String? // MALE / FEMALE / OTHER
+  dateOfBirth      DateTime?
+  weight           Float? // kg
+  healthStatus     String @default("HEALTHY") // HEALTHY / SICK / INJURED / RECOVERING
+  group            String? // herd/flock name or group ID
+  attributes       Json @default("{}") // extensible attributes per species
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  deletedAt        DateTime?
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  farm           Farm            @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  speciesProfile SpeciesProfile  @relation(fields: [speciesProfileId], references: [id], onDelete: Restrict)
+  breed          Breed?          @relation(fields: [breedId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, farmId, tag])
+  @@index([tenantId])
+  @@index([farmId])
+  @@index([speciesProfileId])
+  @@map("animals")
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
