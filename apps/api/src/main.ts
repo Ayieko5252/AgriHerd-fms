@@ -15,8 +15,14 @@ async function bootstrap(): Promise<void> {
   );
 
   const webPort = config.get<string>('WEB_PORT') ?? '3000';
+  // Deployed web URLs (comma-separated), e.g. the production and staging web
+  // services. Without them a deployed browser app cannot call this API.
+  const extraOrigins = (config.get<string>('CORS_ORIGINS') ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
   app.enableCors({
-    origin: [`http://localhost:${webPort}`, 'http://localhost:3000'],
+    origin: [`http://localhost:${webPort}`, 'http://localhost:3000', ...extraOrigins],
     credentials: true,
   });
 
