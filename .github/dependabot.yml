@@ -1,0 +1,22 @@
+# Weekly dependency update PRs, opened against develop so they are tested on
+# staging before reaching production. Minor and patch updates are grouped;
+# major updates come separately. The npm ecosystem also handles pnpm lockfiles.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
