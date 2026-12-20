@@ -3,13 +3,73 @@
  * an org, a farm, system roles + permissions, an OWNER user, and two species profiles.
  * Idempotent: safe to re-run (upserts on natural keys).
  *
- * NOTE: password hashing here uses a placeholder; the real auth module (checkpoint 0c)
- * hashes with argon2id. Do not ship this hash to production.
+ * SAFETY:
+ *  - Refuses to run when NODE_ENV=production (or Railway's production environment).
+ *  - Refuses to run against a non-local DATABASE_URL (e.g. a staging database you
+ *    are seeding from your laptop) unless ALLOW_SEED=true.
+ *  - The owner password comes from SEED_OWNER_PASSWORD (at least 12 characters).
+ *    There is no default: this repo is public, so a password written here is public.
+ *    Re-running the seed sets the owner's password to the current value.
  */
 import { PrismaClient } from '@prisma/client';
 import * as argon2 from 'argon2';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { ROLE_LABELS, SYSTEM_ROLES, allPermissionKeys } from '../src/common/rbac.constants';
 
+const LOCAL_DB_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', 'postgres', 'host.docker.internal']);
+
+/**
+ * The database URL the seed will really use. `tsx prisma/seed.ts` does not load .env
+ * itself (Prisma Client does, later), so look in the same .env files Prisma reads.
+ */
+function effectiveDatabaseUrl(): string | undefined {
+  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
+  const candidates = [join(process.cwd(), '.env'), join(__dirname, '.env'), join(__dirname, '..', '.env')];
+  for (const file of candidates) {
+    if (!existsSync(file)) continue;
+    const match = readFileSync(file, 'utf8').match(/^\s*DATABASE_URL\s*=\s*["']?([^"'\r\n#]+)/m);
+    if (match?.[1]) return match[1].trim();
+  }
+  return undefined;
+}
+
+function assertSeedAllowed(): void {
+  if (process.env.NODE_ENV === 'production' || process.env.RAILWAY_ENVIRONMENT_NAME === 'production') {
+    throw new Error(
+      'Refusing to seed: this is a production environment. The seed creates a demo organization ' +
+        'and an OWNER login; never run it on production.',
+    );
+  }
+  let host = 'localhost';
+  try {
+    const url = effectiveDatabaseUrl();
+    if (url) host = new URL(url).hostname;
+  } catch {
+    host = '(unparseable DATABASE_URL)';
+  }
+  if (!LOCAL_DB_HOSTS.has(host) && process.env.ALLOW_SEED !== 'true') {
+    throw new Error(
+      `Refusing to seed: DATABASE_URL points at a non-local database (${host}). ` +
+        'If this is a staging database and you really mean it, re-run with ALLOW_SEED=true.',
+    );
+  }
+}
+
+function ownerPassword(): string {
+  const pw = process.env.SEED_OWNER_PASSWORD;
+  if (!pw || pw.length < 12) {
+    throw new Error(
+      'Set SEED_OWNER_PASSWORD (at least 12 characters) to choose the demo owner password. ' +
+        'There is deliberately no default.',
+    );
+  }
+  return pw;
+}
+
+// Check everything before touching the database.
+assertSeedAllowed();
+const OWNER_PASSWORD = ownerPassword();
 const prisma = new PrismaClient();
 
 // Real argon2id hash so the demo account can actually log in.
@@ -63,12 +123,13 @@ async function main() {
   }
 
   // 4. Owner user + membership + role assignment.
-  const demoHash = await hashPassword('ChangeMe123!');
+  const ownerEmail = (process.env.SEED_OWNER_EMAIL || 'owner@demo.farm').toLowerCase();
+  const demoHash = await hashPassword(OWNER_PASSWORD);
   const user = await prisma.user.upsert({
-    where: { email: 'owner@demo.farm' },
+    where: { email: ownerEmail },
     update: { passwordHash: demoHash },
     create: {
-      email: 'owner@demo.farm',
+      email: ownerEmail,
       passwordHash: demoHash,
       fullName: 'Demo Owner',
       emailVerified: true,
