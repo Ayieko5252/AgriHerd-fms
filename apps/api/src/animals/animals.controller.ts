@@ -1,23 +1,33 @@
-import { Controller, Get, Post, Body, Req } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { AnimalsService } from './animals.service';
 import { CreateAnimalDto } from './animals.dto';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { CurrentUser } from '../auth/current-user.decorator';
+import type { AuthContext } from '../auth/auth.service';
 
-@Controller('api/animals')
+/**
+ * Animals of the signed-in user's organization (tenant).
+ *
+ * Every route needs a valid access token. The tenant always comes from the
+ * token (set by JwtStrategy), never from the request body or query, so one
+ * organization can never read or write another's animals.
+ * Served at /api/animals (global prefix "api" is added in main.ts).
+ */
+@UseGuards(JwtAuthGuard)
+@Controller('animals')
 export class AnimalsController {
-  constructor(private animalsService: AnimalsService) {}
+  constructor(private readonly animalsService: AnimalsService) {}
 
   @Post()
-  async create(@Req() req: any, @Body() dto: CreateAnimalDto) {
-    const { tenantId, farmId } = req;
-    return this.animalsService.create(tenantId, farmId, dto);
+  create(@CurrentUser() user: AuthContext, @Body() dto: CreateAnimalDto) {
+    return this.animalsService.create(user.tenantId, dto);
   }
 
   @Get()
-  async list(@Req() req: any) {
-    const { farmId, tenantId } = req;
+  list(@CurrentUser() user: AuthContext, @Query('farmId') farmId?: string) {
     if (farmId) {
-      return this.animalsService.findByFarm(tenantId, farmId);
+      return this.animalsService.findByFarm(user.tenantId, farmId);
     }
-    return this.animalsService.findByTenant(tenantId);
+    return this.animalsService.findByTenant(user.tenantId);
   }
 }

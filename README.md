@@ -44,14 +44,19 @@ pnpm docker:up
 cp .env.example .env
 # apps/api also reads apps/api/.env (DATABASE_URL)
 
-# 4. apply migrations + seed the demo tenant
+# 4. apply migrations + seed the demo tenant (choose your own demo password, 12+ chars)
 pnpm --filter @agriherd/api prisma:deploy
-pnpm db:seed
+SEED_OWNER_PASSWORD='<choose-a-password>' pnpm db:seed
 ```
 
 The seed creates: tenant `demo-farm`, farm `MAIN`, the six system roles, an OWNER user
-(`owner@demo.farm`), and two contrasting species profiles (dairy cattle, layer poultry) to
-exercise the data-driven species system.
+(`owner@demo.farm`, or `SEED_OWNER_EMAIL`) with the password from `SEED_OWNER_PASSWORD`,
+and two contrasting species profiles (dairy cattle, layer poultry) to exercise the
+data-driven species system. The seed refuses to run when `NODE_ENV=production`, and
+refuses a non-local `DATABASE_URL` unless `ALLOW_SEED=true` (staging only). Never seed
+production. To have the web app sign in to the demo account automatically, set
+`NEXT_PUBLIC_DEMO_EMAIL` and `NEXT_PUBLIC_DEMO_PASSWORD` (local/staging only: they end
+up in the browser bundle). See `docs/RELEASE.md`.
 
 ## Design system
 

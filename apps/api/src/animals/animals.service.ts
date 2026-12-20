@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateAnimalDto, AnimalDto } from './animals.dto';
 import { Animal } from '@prisma/client';
@@ -7,11 +7,41 @@ import { Animal } from '@prisma/client';
 export class AnimalsService {
   constructor(private prisma: PrismaService) {}
 
-  async create(tenantId: string, farmId: string, dto: CreateAnimalDto): Promise<AnimalDto> {
+  /** Fail closed: Prisma treats `tenantId: undefined` as "no filter". */
+  private requireTenant(tenantId: string | undefined): string {
+    if (!tenantId) throw new ForbiddenException('No organization in session');
+    return tenantId;
+  }
+
+  async create(tenantIdInput: string, dto: CreateAnimalDto): Promise<AnimalDto> {
+    const tenantId = this.requireTenant(tenantIdInput);
+
+    // Every referenced row must belong to the caller's organization.
+    const farm = await this.prisma.farm.findFirst({
+      where: { tenantId, deletedAt: null, ...(dto.farmId ? { id: dto.farmId } : {}) },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+    if (!farm) throw new BadRequestException('Farm not found in your organization');
+
+    const species = await this.prisma.speciesProfile.findFirst({
+      where: { id: dto.speciesProfileId, tenantId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!species) throw new BadRequestException('Species profile not found in your organization');
+
+    if (dto.breedId) {
+      const breed = await this.prisma.breed.findFirst({
+        where: { id: dto.breedId, tenantId, speciesProfileId: species.id },
+        select: { id: true },
+      });
+      if (!breed) throw new BadRequestException('Breed not found for this species in your organization');
+    }
+
     const animal = await this.prisma.animal.create({
       data: {
         tenantId,
-        farmId,
+        farmId: farm.id,
         tag: dto.tag,
         speciesProfileId: dto.speciesProfileId,
         breedId: dto.breedId,
@@ -26,7 +56,8 @@ export class AnimalsService {
     return this.mapToDto(animal);
   }
 
-  async findByFarm(tenantId: string, farmId: string): Promise<AnimalDto[]> {
+  async findByFarm(tenantIdInput: string, farmId: string): Promise<AnimalDto[]> {
+    const tenantId = this.requireTenant(tenantIdInput);
     const animals = await this.prisma.animal.findMany({
       where: {
         tenantId,
@@ -41,7 +72,8 @@ export class AnimalsService {
     return animals.map((a: Animal) => this.mapToDto(a));
   }
 
-  async findByTenant(tenantId: string): Promise<AnimalDto[]> {
+  async findByTenant(tenantIdInput: string): Promise<AnimalDto[]> {
+    const tenantId = this.requireTenant(tenantIdInput);
     const animals = await this.prisma.animal.findMany({
       where: {
         tenantId,

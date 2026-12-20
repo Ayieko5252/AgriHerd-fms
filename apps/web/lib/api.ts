@@ -62,8 +62,13 @@ export interface RegisterInput {
   farmName: string;
 }
 
-const DEMO_EMAIL = 'owner@demo.farm';
-const DEMO_PASSWORD = 'ChangeMe123!';
+// Demo auto sign-in. Set both at build time to open the app straight into the demo
+// organization (e.g. locally or on staging). They are NOT secret: NEXT_PUBLIC_* values
+// are baked into the browser bundle, so anyone who opens the site can read them and
+// sign in as that user. Never point them at a real account, and leave them unset in
+// production. No password lives in this public repo any more.
+const DEMO_EMAIL = process.env.NEXT_PUBLIC_DEMO_EMAIL ?? '';
+const DEMO_PASSWORD = process.env.NEXT_PUBLIC_DEMO_PASSWORD ?? '';
 
 /**
  * No sign-in step: if there's no session yet, transparently establish one against the
@@ -72,6 +77,11 @@ const DEMO_PASSWORD = 'ChangeMe123!';
  */
 export async function ensureSession(): Promise<void> {
   if (tokens.access) return;
+  if (!DEMO_EMAIL || !DEMO_PASSWORD) {
+    throw new Error(
+      'Demo sign-in is not configured (NEXT_PUBLIC_DEMO_EMAIL / NEXT_PUBLIC_DEMO_PASSWORD are not set).',
+    );
+  }
   const result = await api.login(DEMO_EMAIL, DEMO_PASSWORD);
   tokens.set(result);
 }

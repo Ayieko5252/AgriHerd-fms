@@ -1,0 +1,69 @@
+# Runs on every pull request and push to develop (staging) and master (production).
+# It never deploys anything and never touches a database: Railway still deploys
+# on its own. Turn on branch protection for master/develop in GitHub
+# (Settings > Branches) and require these checks to pass before merging.
+name: checks
+
+on:
+  pull_request:
+    branches: [develop, master]
+  push:
+    branches: [develop, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Typecheck and build
+    runs-on: ubuntu-latest
+    env:
+      # Placeholder only: Prisma needs a URL to validate the schema. Nothing
+      # connects to it.
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+    steps:
+      - uses: actions/checkout@v4
+      # pnpm version comes from "packageManager" in package.json (pnpm@9.15.9).
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20 # package.json engines: node >= 20
+          cache: pnpm
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: Validate Prisma schema
+        run: pnpm --filter @agriherd/api exec prisma validate
+      - name: Generate Prisma client
+        run: pnpm db:generate
+      - name: Typecheck all packages
+        run: pnpm typecheck
+      - name: Build (API and web)
+        run: pnpm build
+      # No package has a test script yet, so there is no test step. Migration
+      # drift checks (prisma migrate diff) need a Postgres service; add them
+      # once tests that need a database exist.
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Audit production dependencies (blocks on critical)
+        run: pnpm audit --prod --audit-level critical
+      - name: Audit production dependencies (high, report only)
+        run: pnpm audit --prod --audit-level high || true
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
